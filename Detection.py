@@ -18,10 +18,12 @@ MIN_AREA_PX2 = 1350.0
 MAX_AREA_PX2 = 25000.0
 # Minimum circularity (4*pi*Area / Perimeter^2); 1.0 is a perfect circle.
 MIN_CIRCULARITY = 0.74
+# Official Brazilian Real coin diameters (mm) used when physical calibration is enabled.
+BR_COIN_DIAMETERS_MM = {"10c": 20.0, "5c": 22.0, "50c": 23.0, "25c": 25.0, "R$1": 27.0}
 
 
 # ==============================================================================
-# 2. Image Scale Standardization
+# REQUIREMENT 1: Standardize image scale (and support physical reference object)
 # ==============================================================================
 def standardize_scale(image: np.ndarray, target_width: int = TARGET_WIDTH) -> tuple[np.ndarray, float]:
     """Resize image to a fixed width while preserving its aspect ratio."""
@@ -41,16 +43,13 @@ def detect_coins(
     std_img, _ = standardize_scale(image, target_width=target_width)
 
     # ==========================================================================
-    # 3. Preprocessing (Grayscale & Smoothing)
+    # REQUIREMENT 2: Smoothing, thresholding, and Hough Circle Transform
     # ==========================================================================
-    # Convert to grayscale and blur to reduce surface engravings and sensor noise.
+    # Convert to grayscale and blur (smoothing) to reduce surface engravings and noise.
     gray = cv2.cvtColor(std_img, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (7, 7), 1.5)
 
-    # ==========================================================================
-    # 4. Thresholding & Contour Extraction
-    # ==========================================================================
-    # Separate dark/metallic coins from the light background under uneven lighting.
+    # Adaptive thresholding separates coins from the background under uneven lighting.
     thresh = cv2.adaptiveThreshold(blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 35, 6)
     # Clean up small holes inside coins and remove isolated background speckles.
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -60,7 +59,7 @@ def detect_coins(
     contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     # ==========================================================================
-    # 5. False Positive Removal (Area & Circularity Rules)
+    # REQUIREMENT 3: Remove false positives with area and circularity rules
     # ==========================================================================
     coins: list[dict] = []
     for cnt in contours:
@@ -80,7 +79,7 @@ def detect_coins(
         coins.append({"x": float(cx), "y": float(cy), "radius_px": float(radius), "area_px2": float(area)})
 
     # ==========================================================================
-    # 6. Hough Circle Transform & Candidate Merging
+    # REQUIREMENT 2 (continued): Hough Circle Transform & Candidate Merging
     # ==========================================================================
     # Catch coins with faint or broken edges that thresholding might have missed.
     circles = cv2.HoughCircles(blurred, cv2.HOUGH_GRADIENT, dp=1.2, minDist=45, param1=100, param2=34, minRadius=24, maxRadius=80)
@@ -91,18 +90,21 @@ def detect_coins(
                 coins.append({"x": float(x), "y": float(y), "radius_px": float(r), "area_px2": math.pi * float(r) ** 2})
 
     # ==========================================================================
-    # 7. Physical Calibration & Size Estimation
+    # REQUIREMENT 1 (cont.), 4 & 5: Calibration, Count, Radius/Area & Denomination
     # ==========================================================================
     # Order coins top-to-bottom, left-to-right for consistent numbering (#1, #2, ...).
     coins.sort(key=lambda c: (c["y"], c["x"]))
-    # If a reference coin diameter (in mm) is given, compute the mm-per-pixel scale.
+    # REQUIREMENT 1: If a physical reference coin diameter (mm) is given, compute mm/px.
     mm_per_px = (ref_diameter_mm / (2.0 * max(c["radius_px"] for c in coins))) if (coins and ref_diameter_mm) else None
 
     for idx, coin in enumerate(coins, start=1):
+        # REQUIREMENT 4: Count coins (id 1..N) and estimate radius and area.
         coin["id"] = idx
         r_mm = coin["radius_px"] * mm_per_px if mm_per_px else None
         coin["radius_mm"] = round(r_mm, 2) if r_mm is not None else None
         coin["area_mm2"] = round(math.pi * r_mm * r_mm, 2) if r_mm is not None else None
+        # REQUIREMENT 5: Optionally tell denominations apart using calibrated physical diameter.
+        coin["denomination"] = min(BR_COIN_DIAMETERS_MM, key=lambda k: abs(BR_COIN_DIAMETERS_MM[k] - 2.0 * r_mm)) if r_mm is not None else None
 
     return std_img, coins, mm_per_px
 
