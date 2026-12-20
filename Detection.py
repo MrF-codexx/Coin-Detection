@@ -94,12 +94,14 @@ def run(csv_path: Path, output_dir: Path) -> None:
         rows = list(csv.DictReader(f))
 
     saved = 0
+    exact_count = 0
     for row in rows:
         image = cv2.imread(row["image_path"])
         if image is None:
             continue
 
         std_img, coins, _ = detect_coins(image)
+        exact_count += int(len(coins) == int(row["coin_count"]))
         for c in coins:
             center, r = (int(round(c["x"])), int(round(c["y"]))), int(round(c["radius_px"]))
             cv2.circle(std_img, center, r, (0, 220, 0), 2)
@@ -114,6 +116,8 @@ def run(csv_path: Path, output_dir: Path) -> None:
         saved += 1
 
     print(f"Saved {saved} annotated images to {output_dir}")
+    if saved:
+        print(f"Count Accuracy: {exact_count}/{saved} ({100 * exact_count / saved:.1f}%)")
 
 
 
