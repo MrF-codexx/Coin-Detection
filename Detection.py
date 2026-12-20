@@ -40,10 +40,10 @@ def detect_coins(
     gray = cv2.cvtColor(std_img, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (7, 7), 1.5)
 
-    thresh = cv2.adaptiveThreshold(blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 35, 6)
+    thresh = cv2.adaptiveThreshold(blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 35, 6) #used for illumination adjustment , 6 to prevent slight shadows from becoming white blobs and being detected as coins
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    cleaned = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2)
-    cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_OPEN, kernel, iterations=1)
+    cleaned = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=2) #remove pepper noise , two iterations to make sure to fill the gaps before findContours
+    cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_OPEN, kernel, iterations=1) #remove salt noise
     contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     # ==========================================================================
@@ -60,7 +60,7 @@ def detect_coins(
         if circularity < MIN_CIRCULARITY:
             continue
 
-        (cx, cy), radius = cv2.minEnclosingCircle(cnt)
+        (cx, cy), radius = cv2.minEnclosingCircle(cnt) #it gives the most accurate circle info
         coins.append({"x": float(cx), "y": float(cy), "radius_px": float(radius), "area_px2": float(area)})
 
     # REQUIREMENT 2 (continued): Catch missed coins using Hough Circle Transform
